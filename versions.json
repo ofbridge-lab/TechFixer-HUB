@@ -1,6 +1,6 @@
 {
   "schema": "ofbridge.techfixer.manifest/1",
-  "updated": "2026-11-24",
+  "updated": "2026-12-02",
   "meta": {
     "categories": {
       "ofbridge-suite": [
@@ -201,9 +201,9 @@
       }
     },
     "revo": {
-      "latest": "2.7.2",
+      "latest": "2.7.5",
       "url": "https://www.revouninstaller.com/fr/start-freeware-download-portable/",
-      "dl": "https://revouninstaller.b-cdn.net/ruf272/RevoUninstaller_Portable.zip",
+      "dl": "https://revouninstaller.b-cdn.net/ruf275/RevoUninstaller_Portable.zip",
       "dlType": "zip",
       "resolve": {
         "type": "scrape",
