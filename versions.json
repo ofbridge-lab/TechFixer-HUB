@@ -1,6 +1,6 @@
 {
   "schema": "ofbridge.techfixer.manifest/1",
-  "updated": "2026-12-02",
+  "updated": "2026-12-22",
   "meta": {
     "categories": {
       "ofbridge-suite": [
@@ -76,7 +76,7 @@
       "sha256": "ba620f8fc7cebc46827ca42243abdbfe18e436ce7b6deceec07c6f0aed80e6cc"
     },
     "hwinfo": {
-      "latest": "8.60",
+      "latest": "8.70",
       "dl": "https://www.majorgeeks.com/mg/getmirror/hwinfo32_portable,1.html",
       "dlVia": "majorgeeks",
       "dlType": "zip",
