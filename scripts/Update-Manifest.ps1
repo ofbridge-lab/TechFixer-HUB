@@ -14,6 +14,13 @@
                      (url, versionRx, [linkRx])
       - majorgeeks : version depuis le <title> de la page de detail ; dl = page getmirror
                      (detail, mirror). Le telechargement se fait en 2 temps cote hub (dlVia=majorgeeks).
+      - winget     : suit le manifeste winget-pkgs (microsoft/winget-pkgs) du paquet : liste les dossiers
+                     de version, prend le plus haut, lit le .installer.yaml -> InstallerUrl (+ sha256).
+                     Auto-suivant : winget-pkgs est maintenu par la communaute a chaque nouvelle version.
+                     (package="Editeur.NomPaquet", [arch]="x64" par defaut)
+      - template   : scrape une page pour la version, puis construit l'URL via un gabarit {version}.
+                     Pour les editeurs a URL previsible mais sans version-less alias.
+                     (versionUrl, versionRx, urlTemplate avec "{version}")
 
     Compatible Windows PowerShell 5.1 ET PowerShell 7 (utilise curl pour les redirections).
     Sur GitHub Actions : renseigner $env:GITHUB_TOKEN pour eviter le rate-limit de l'API.
@@ -54,7 +61,10 @@ function Extract-Version([string]$text, [string]$rx) {
 
 # --- HEAD via curl : renvoie @{ Final=<url finale>; FileName=<nom> } ------------------------
 function Resolve-Redirect([string]$url) {
-    $headers = & curl.exe -sIL -A $UA --connect-timeout 15 --max-time 40 $url 2>$null
+    $browserUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
+    # Windows : curl.exe (curl seul est un alias de Invoke-WebRequest en PS 5.1) ; Linux (runner GitHub) : curl
+    $curlCmd = if ($env:OS -eq 'Windows_NT') { 'curl.exe' } else { 'curl' }
+    $headers = & $curlCmd -sIL -A $browserUa --connect-timeout 15 --max-time 40 $url 2>$null
     $final = $url; $cd = $null
     foreach ($line in $headers) {
         if ($line -match '^[Ll]ocation:\s*(.+?)\s*$') { $final = $Matches[1] }
@@ -68,6 +78,13 @@ function New-Headers {
     $h = @{ 'User-Agent' = $UA; 'Accept' = 'application/vnd.github+json' }
     if ($env:GITHUB_TOKEN) { $h['Authorization'] = "Bearer $($env:GITHUB_TOKEN)" }
     return $h
+}
+
+# En-tetes navigateur realiste pour les sites tiers (scrape/majorgeeks/template/redirect) :
+# un UA "bot" declenche le blocage anti-bot de certains editeurs (ex. hwinfo.com -> 403).
+$script:BrowserUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
+function New-BrowserHeaders {
+    return @{ 'User-Agent' = $script:BrowserUA; 'Accept' = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' }
 }
 
 # ------------------------------------------------------------------------------------------
@@ -107,11 +124,11 @@ foreach ($prop in $manifest.tools.PSObject.Properties) {
             'redirect' {
                 $res = Resolve-Redirect $r.url
                 $newLatest = Extract-Version $res.FileName $r.versionRx
-                if (-not $newLatest) { throw "version illisible dans '$($res.FileName)'" }
+                if (-not $newLatest -and -not $r.versionOverride) { throw "version illisible dans '$($res.FileName)'" }
                 $newDl = $r.url   # l'URL stable reste le lien de telechargement
             }
             'scrape' {
-                $html = Invoke-WebRequest -Uri $r.url -Headers (New-Headers) -UseBasicParsing -TimeoutSec 40
+                $html = Invoke-WebRequest -Uri $r.url -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40
                 $newLatest = Extract-Version ([string]$html.Content) $r.versionRx
                 if (-not $newLatest) { throw 'version non trouvee sur la page' }
                 if ($r.linkRx) {
@@ -119,9 +136,43 @@ foreach ($prop in $manifest.tools.PSObject.Properties) {
                     if ($lm.Success) { $newDl = $lm.Value }
                 }
             }
+            'winget' {
+                $arch = if ($r.arch) { $r.arch } else { 'x64' }
+                $segs = $r.package -split '\.'
+                $top = $segs[0].Substring(0,1).ToLowerInvariant()
+                $pkgPath = "manifests/$top/$($segs -join '/')"
+                $dirs = Invoke-RestMethod -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$pkgPath" -Headers (New-Headers) -TimeoutSec 40
+                $versions = $dirs | Where-Object { $_.type -eq 'dir' -and $_.name -match '^\d' } | ForEach-Object { $_.name }
+                if (-not $versions) { throw "aucun dossier de version trouve sous $pkgPath" }
+                $bestKey = [version]'0.0'; $bestVer = $null
+                foreach ($v in $versions) { $k = Get-VersionKey $v; if ($k -gt $bestKey) { $bestKey = $k; $bestVer = $v } }
+                if (-not $bestVer) { throw 'impossible de determiner la derniere version winget' }
+
+                $files = Invoke-RestMethod -Uri "https://api.github.com/repos/microsoft/winget-pkgs/contents/$pkgPath/$bestVer" -Headers (New-Headers) -TimeoutSec 40
+                $installerFile = $files | Where-Object { $_.name -match '\.installer\.yaml$' } | Select-Object -First 1
+                if (-not $installerFile) { throw "installer.yaml introuvable pour $bestVer" }
+                $yaml = Invoke-RestMethod -Uri $installerFile.download_url -Headers (New-Headers) -TimeoutSec 40
+
+                # Parsing minimal : associe chaque bloc "- Architecture: X" a son InstallerUrl/Sha256 (ordre des lignes).
+                $archs = [regex]::Matches($yaml, 'Architecture:\s*(\S+)') | ForEach-Object { $_.Groups[1].Value }
+                $urls  = [regex]::Matches($yaml, 'InstallerUrl:\s*(\S+)') | ForEach-Object { $_.Groups[1].Value }
+                $shas  = [regex]::Matches($yaml, 'InstallerSha256:\s*(\S+)') | ForEach-Object { $_.Groups[1].Value }
+                if (-not $urls) { throw 'InstallerUrl introuvable dans le manifeste winget' }
+                $idx = [Array]::IndexOf($archs, $arch); if ($idx -lt 0) { $idx = 0 }
+                $newDl = $urls[[Math]::Min($idx, $urls.Count-1)]
+                if ($shas -and $shas.Count -gt $idx) { $newSha = $shas[$idx] }
+                $newLatest = Extract-Version $bestVer $r.versionRx
+                if (-not $newLatest) { $newLatest = $bestVer }
+            }
+            'template' {
+                $html = Invoke-WebRequest -Uri $r.versionUrl -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40
+                $newLatest = Extract-Version ([string]$html.Content) $r.versionRx
+                if (-not $newLatest) { throw 'version non trouvee sur la page (template)' }
+                $newDl = $r.urlTemplate.Replace('{version}', $newLatest)
+            }
             'majorgeeks' {
                 # Version : lue dans le <title> de la page de detail ("Download <Nom> <version>  - MajorGeeks")
-                $page = Invoke-WebRequest -Uri $r.detail -Headers (New-Headers) -UseBasicParsing -TimeoutSec 40
+                $page = Invoke-WebRequest -Uri $r.detail -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40
                 $tm = [regex]::Match([string]$page.Content, '<title>(.*?)</title>', ([Text.RegularExpressions.RegexOptions]'IgnoreCase, Singleline'))
                 $title = if ($tm.Success) { $tm.Groups[1].Value } else { '' }
                 $newLatest = Extract-Version $title $r.versionRx
@@ -131,6 +182,24 @@ foreach ($prop in $manifest.tools.PSObject.Properties) {
                 if ($r.mirror) { $newDl = $r.mirror; $newDlVia = 'majorgeeks' }
             }
             default { throw "type de resolveur inconnu : $($r.type)" }
+        }
+
+        # Surcharge optionnelle de la VERSION par une source plus precise (ex. redirect pour le lien
+        # direct fiable, mais MajorGeeks pour la version complete quand le nom de fichier est ambigu).
+        if ($r.versionOverride) {
+            $vo = $r.versionOverride
+            try {
+                if ($vo.type -eq 'majorgeeks') {
+                    $vp = Invoke-WebRequest -Uri $vo.detail -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40
+                    $vm = [regex]::Match([string]$vp.Content, '<title>(.*?)</title>', ([Text.RegularExpressions.RegexOptions]'IgnoreCase, Singleline'))
+                    $vTitle = if ($vm.Success) { $vm.Groups[1].Value } else { '' }
+                    $vVer = Extract-Version $vTitle $vo.versionRx
+                } elseif ($vo.type -eq 'scrape') {
+                    $vp = Invoke-WebRequest -Uri $vo.url -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40
+                    $vVer = Extract-Version ([string]$vp.Content) $vo.versionRx
+                }
+                if ($vVer) { $newLatest = $vVer }
+            } catch { }   # non-bloquant : on garde la version du resolveur principal si la surcharge echoue
         }
     } catch { $err = $_.Exception.Message }
 
