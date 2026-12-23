@@ -1,6 +1,6 @@
 {
   "schema": "ofbridge.techfixer.manifest/1",
-  "updated": "2026-12-22",
+  "updated": "2026-12-23",
   "meta": {
     "categories": {
       "ofbridge-suite": [
@@ -190,8 +190,8 @@
       "sha256": "9ac3adee566e3f5523e9c3e1f96f9f00b579c778a2269b8c64da337dab000bd1"
     },
     "ddu": {
-      "latest": "18.1.6.2",
-      "dl": "https://download.wagnardsoft.com/DDU/DDU%20v18.1.6.2.exe",
+      "latest": "18.1.6.4",
+      "dl": "https://download.wagnardsoft.com/DDU/DDU%20v18.1.6.4.exe",
       "dlType": "exe",
       "resolve": {
         "type": "template",
@@ -213,7 +213,7 @@
       }
     },
     "av-removal": {
-      "latest": "2026.02",
+      "latest": "2026.11",
       "url": "https://antivirus-removal-tool.com/download/click.php?id=Antivirus_Removal_Tool",
       "dl": "https://antivirus-removal-tool.com/download/click.php?id=Antivirus_Removal_Tool",
       "dlType": "zip",
