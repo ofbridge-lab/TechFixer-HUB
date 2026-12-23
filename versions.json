@@ -225,9 +225,17 @@
     }
   },
   "_hub": {
-    "latest": "1.2.4",
-    "dl": "https://github.com/ofbridge-lab/TechFixer-HUB/releases/download/V1.2.4/TechFixHUB.exe",
-    "sha256": "036bd2d0eed39c23e49b3eb360c1d5865b81c984eac227be8026eba07330e90b",
-    "notes": "MAJ des outils Ofbridge via le hub ; CyclObs manuel."
+    "latest": "1.3.1",
+    "dl": "https://github.com/ofbridge-lab/TechFixer-HUB/releases/download/V1.3.1/TechFixHUB.exe",
+    "sha256": "45cd900afb6fd33c8d2d6558decad52af3ca338a1f835fbcff7219db606466b0",
+    "notes": "Une interface refaite de bout en bout - Thèmes clair et sombre : bascule dans la barre de titre, choix « Apparence » (Clair, Sombre, Système), mémorisé. Au premier lancement, le thème suit celui de Windows. - Cloche de mises à jour dans la barre de titre, avec le nombre de mises à jour. - Recherche toujours visible : Ctrl+F, accents ignorés, dans le nom, la description et la catégorie, raccourc...",
+    "resolve": {
+      "type": "github",
+      "repo": "ofbridge-lab/TechFixer-HUB",
+      "assetRx": "^TechFixHUB\\.exe$",
+      "versionRx": "[Vv](\\d+\\.\\d+\\.\\d+)",
+      "requireSha": true,
+      "notesFromRelease": true
+    }
   }
 }
