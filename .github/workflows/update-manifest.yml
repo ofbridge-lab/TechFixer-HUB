@@ -23,6 +23,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          # Toujours la branche par defaut : sur l'evenement 'release', le checkout par defaut est le TAG
+          # (HEAD detache, versions.json du tag), et 'git push' echoue.
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: Resoudre les versions
         id: resolve
