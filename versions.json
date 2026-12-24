@@ -1,6 +1,6 @@
 {
   "schema": "ofbridge.techfixer.manifest/1",
-  "updated": "2026-12-23",
+  "updated": "2026-12-24",
   "meta": {
     "categories": {
       "ofbridge-suite": [
@@ -118,7 +118,7 @@
       "dlType": "exe"
     },
     "furmark": {
-      "latest": "2.11.0.4",
+      "latest": "2.12.0",
       "dl": "https://www.majorgeeks.com/mg/getmirror/furmark_2,1.html",
       "dlVia": "majorgeeks",
       "dlType": "zip",
