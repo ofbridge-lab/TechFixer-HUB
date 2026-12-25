@@ -1,6 +1,6 @@
 {
   "schema": "ofbridge.techfixer.manifest/1",
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "meta": {
     "categories": {
       "ofbridge-suite": [
@@ -139,7 +139,7 @@
       "dlType": "zip"
     },
     "crystaldiskinfo": {
-      "latest": "9.9.5",
+      "latest": "9.9.6",
       "dl": "https://www.majorgeeks.com/mg/getmirror/crystaldiskinfo_portable,1.html",
       "dlVia": "majorgeeks",
       "dlType": "zip",
