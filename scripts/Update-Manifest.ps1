@@ -10,6 +10,9 @@
                      (repo, assetRx, [versionRx], [includePrerelease])
       - redirect   : HEAD une URL "toujours-derniere", lit la version dans le nom du fichier final
                      (url, versionRx)  -> dl reste l'URL stable
+                     Avec finalUrl=true : dl = adresse finale (a version fixe).
+                     Avec shaUrl + shaRx : empreinte SHA-256 lue sur la page de l'editeur (groupe 1),
+                     obligatoire ; une nouvelle version avec l'ancienne empreinte n'est pas publiee.
       - scrape     : GET une page, regex version (+ lien optionnel)
                      (url, versionRx, [linkRx])
       - majorgeeks : version depuis le <title> de la page de detail ; dl = page getmirror
@@ -21,6 +24,10 @@
       - template   : scrape une page pour la version, puis construit l'URL via un gabarit {version}.
                      Pour les editeurs a URL previsible mais sans version-less alias.
                      (versionUrl, versionRx, urlTemplate avec "{version}")
+      - geeks3d    : page de telechargements Geeks3D (FurMark). Prend le plus haut numero dont le lien
+                     correspond a itemRx (groupe 1 = numero de fichier, groupe 2 = version), puis lit
+                     l'empreinte SHA-256 publiee sur sa fiche. Sans empreinte, rien n'est publie.
+                     (url, itemRx)
 
     Compatible Windows PowerShell 5.1 ET PowerShell 7 (utilise curl pour les redirections).
     Sur GitHub Actions : renseigner $env:GITHUB_TOKEN pour eviter le rate-limit de l'API.
@@ -89,9 +96,33 @@ function New-BrowserHeaders {
 
 # ------------------------------------------------------------------------------------------
 if (-not (Test-Path -LiteralPath $ManifestPath)) { throw "Manifeste introuvable : $ManifestPath" }
-$manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+$manifest = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json   # UTF8 explicite : sous Windows PowerShell 5.1 le defaut est ANSI (accents abimes)
 $changed = $false
 $report = New-Object System.Collections.Generic.List[object]
+
+# Notes affichees par le hub avant sa mise a jour (champ "_hub.notes"), lues dans le corps de la release.
+#  1) Ligne dediee : "Notes du hub : <texte>" (seule sur sa ligne ; peut etre dans un commentaire HTML
+#     <!-- Notes du hub : ... --> pour ne pas s'afficher sur la page de la release). Texte pris tel quel.
+#  2) Repli, sans cette ligne : premier paragraphe, 400 caracteres au plus, coupe a la fin d'un mot.
+function Get-ReleaseNotes([string]$body) {
+    if ([string]::IsNullOrWhiteSpace($body)) { return $null }
+    $m = [regex]::Match($body, '(?im)^[ \t]*(?:<!--[ \t]*)?Notes du hub[ \t]*:[ \t]*(.+?)[ \t]*(?:-->)?[ \t]*\r?$')
+    if ($m.Success) {
+        $t = ($m.Groups[1].Value -replace '\*\*','' -replace '\s+',' ').Trim()
+        if ($t) { return [pscustomobject]@{ Text = $t; Explicit = $true } }
+    }
+    $clean = [regex]::Replace($body, '(?s)<!--.*?-->', '').Trim()
+    $para = ($clean -split '(\r?\n){2,}' | Where-Object { $_ -and $_.Trim() -and $_ -notmatch '^\s*[#>|\-]' } | Select-Object -First 1)
+    if (-not $para) { return $null }
+    $t = ($para -replace '\*\*','' -replace '\s+',' ').Trim()
+    if ($t.Length -gt 400) {
+        $cut = $t.Substring(0, 397)
+        $sp = $cut.LastIndexOf(' ')
+        if ($sp -gt 200) { $cut = $cut.Substring(0, $sp) }
+        $t = $cut.TrimEnd(' ', ',', ';', ':', '-') + '...'
+    }
+    return [pscustomobject]@{ Text = $t; Explicit = $false }
+}
 
 # Entrees a resoudre : les outils, puis "_hub" (mise a jour du hub lui-meme).
 # "_hub" se suit tout seul : sans bloc "resolve", il est lu dans la derniere release publiee du depot
@@ -114,7 +145,7 @@ foreach ($it in $items) {
     $r = $tool.resolve
     if (-not $r) { continue }
 
-    $newLatest = $null; $newDl = $null; $newDlVia = $null; $newSha = $null; $newNotes = $null; $err = $null
+    $newLatest = $null; $newDl = $null; $newDlVia = $null; $newSha = $null; $newNotes = $null; $notesExplicit = $false; $err = $null
     try {
         switch ($r.type) {
             'github' {
@@ -145,18 +176,24 @@ foreach ($it in $items) {
                     } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
                 }
                 if ($r.requireSha -and -not $newSha -and $newLatest -ne [string]$tool.latest) { throw 'empreinte SHA-256 introuvable : version non publiee' }
-                # Notes : premier paragraphe du corps de la release (sans commentaires HTML), 400 caracteres au plus
+                # Notes : ligne "Notes du hub : ..." du corps de la release, sinon repli (voir Get-ReleaseNotes)
                 if ($r.notesFromRelease -and $bestRel -and $bestRel.body) {
-                    $body = [regex]::Replace([string]$bestRel.body, '(?s)<!--.*?-->', '').Trim()
-                    $para = ($body -split '(\r?\n){2,}' | Where-Object { $_ -and $_.Trim() -and $_ -notmatch '^\s*[#>|\-]' } | Select-Object -First 1)
-                    if ($para) { $para = ($para -replace '\*\*','' -replace '\s+',' ').Trim(); if ($para.Length -gt 400) { $para = $para.Substring(0,397) + '...' }; $newNotes = $para }
+                    $nr = Get-ReleaseNotes ([string]$bestRel.body)
+                    if ($nr) { $newNotes = $nr.Text; $notesExplicit = $nr.Explicit }
                 }
             }
             'redirect' {
                 $res = Resolve-Redirect $r.url
                 $newLatest = Extract-Version $res.FileName $r.versionRx
                 if (-not $newLatest -and -not $r.versionOverride) { throw "version illisible dans '$($res.FileName)'" }
-                $newDl = $r.url   # l'URL stable reste le lien de telechargement
+                $newDl = if ($r.finalUrl) { $res.Final } else { $r.url }   # par defaut, l'URL stable reste le lien
+                if ($r.shaRx) {
+                    $page = [string](Invoke-WebRequest -Uri $r.shaUrl -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40).Content
+                    $sm = [regex]::Match($page, $r.shaRx)
+                    if (-not $sm.Success) { throw 'empreinte SHA-256 absente de la page : version non publiee' }
+                    $newSha = $sm.Groups[1].Value.ToLowerInvariant()
+                    if ($newLatest -ne [string]$tool.latest -and $newSha -eq [string]$tool.sha256) { throw "la page affiche encore l'empreinte de la version $($tool.latest)" }
+                }
             }
             'scrape' {
                 $html = Invoke-WebRequest -Uri $r.url -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40
@@ -212,6 +249,23 @@ foreach ($it in $items) {
                 # Sinon : mode "version seule" (on garde le dl direct deja present dans le manifeste).
                 if ($r.mirror) { $newDl = $r.mirror; $newDlVia = 'majorgeeks' }
             }
+            'geeks3d' {
+                $list = Invoke-WebRequest -Uri $r.url -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40
+                $body = [regex]::Replace([string]$list.Content, '(?s)<!--.*?-->', '')
+                $bestKey = [version]'0.0'; $bestId = $null; $bestVer = $null
+                foreach ($m in [regex]::Matches($body, $r.itemRx, 'IgnoreCase')) {
+                    $k = Get-VersionKey $m.Groups[2].Value
+                    if ($k -gt $bestKey) { $bestKey = $k; $bestId = $m.Groups[1].Value; $bestVer = $m.Groups[2].Value }
+                }
+                if (-not $bestId) { throw 'aucun fichier correspondant sur la page Geeks3D' }
+                $card = [string](Invoke-WebRequest -Uri "https://geeks3d.com/dl/show/$bestId" -Headers (New-BrowserHeaders) -UseBasicParsing -TimeoutSec 40).Content
+                if ($card -notmatch ('<code>\s*' + [regex]::Escape($bestVer) + '\s')) { throw "la fiche $bestId n'est pas celle de la version $bestVer" }
+                $sm = [regex]::Match($card, 'SHA256\s*</b>\s*<tt[^>]*>\s*([0-9a-fA-F]{64})\s*<')
+                if (-not $sm.Success) { throw "empreinte SHA-256 absente de la fiche $bestId : version non publiee" }
+                $newLatest = $bestVer
+                $newDl = "https://geeks3d.com/dl/get/$bestId"
+                $newSha = $sm.Groups[1].Value.ToLowerInvariant()
+            }
             default { throw "type de resolveur inconnu : $($r.type)" }
         }
 
@@ -262,7 +316,11 @@ foreach ($it in $items) {
             if ($tool.dlVia -ne $newDlVia) { $tool.dlVia = $newDlVia; $changed = $true }
         } else { $tool | Add-Member -NotePropertyName dlVia -NotePropertyValue $newDlVia -Force; $changed = $true }
     }
-    if ($newNotes -and $note -ne 'inchange' -and ([string]$tool.notes) -ne $newNotes) {
+    # Lien direct de l'editeur : un ancien passage par MajorGeeks ne doit pas rester.
+    if ($r.type -eq 'geeks3d' -and $tool.PSObject.Properties['dlVia']) { $tool.PSObject.Properties.Remove('dlVia'); $changed = $true }
+    # Notes : une ligne "Notes du hub :" s'applique des qu'elle differe (meme version inchangee, ex. release
+    # corrigee apres coup) ; le repli (premier paragraphe) ne s'applique qu'a un changement de version.
+    if ($newNotes -and ($notesExplicit -or $note -ne 'inchange') -and ([string]$tool.notes) -ne $newNotes) {
         if ($tool.PSObject.Properties.Name -contains 'notes') { $tool.notes = $newNotes }
         else { $tool | Add-Member -NotePropertyName notes -NotePropertyValue $newNotes -Force }
         $changed = $true
