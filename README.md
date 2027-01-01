@@ -163,7 +163,7 @@ TechfiXhub est inclus dans la **clé TechFixer à partir de la version 2608** (q
 
 - **Nouvelle clé** : prépare-la avec [TechFixer Installer](https://ofbridgelab.blogspot.com/2026/09/techfixer-installer.html).
 - **Clé existante** : relance l'installeur **sans cocher « Reformater »** — seuls les fichiers nouveaux ou modifiés sont copiés.
-- **Mise à jour du hub seul** : automatique depuis le hub (cloche), ou en extrayant `TechFixHUB-CleUSB.zip` depuis la [dernière release](https://github.com/ofbridge-lab/TechFixer-HUB/releases/latest) à la racine de la clé.
+- **Mise à jour du hub seul** : automatique depuis le hub (cloche), ou en lançant `TechFixHUB-CleUSB.exe` (auto-extractible), téléchargé depuis la [dernière release](https://github.com/ofbridge-lab/TechFixer-HUB/releases/latest), et en choisissant la racine de la clé comme destination.
 
 ---
 
