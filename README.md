@@ -19,6 +19,13 @@
   </a>
 </p>
 
+<p align="center">
+  <a href="https://youtu.be/0_0XjeIljC0">
+    <img width="480" alt="Vidéo de présentation : TechfiXhub, tous vos outils au même endroit" src="https://img.youtube.com/vi/0_0XjeIljC0/maxresdefault.jpg" />
+  </a><br>
+  ▶️ <a href="https://youtu.be/0_0XjeIljC0"><b>Voir la présentation en vidéo</b></a>
+</p>
+
 ---
 
 ## 💡 Pourquoi TechfiXhub ?
